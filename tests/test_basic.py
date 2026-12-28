@@ -533,6 +533,36 @@ def test_lazy_file_posix_fifo_read(tmp_path):
         t.join(timeout=5)
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="requires POSIX os.mkfifo")
+def test_lazy_file_posix_symlink_to_fifo_and_errors(tmp_path):
+    import threading
+
+    fifo_path = tmp_path / "real_fifo"
+    os.mkfifo(fifo_path)
+    link_path = tmp_path / "link_to_fifo"
+    link_path.symlink_to(fifo_path)
+
+    def _writer():
+        with open(fifo_path, "wb") as f:
+            f.write(b"via symlink\n")
+
+    t = threading.Thread(target=_writer, daemon=True)
+    t.start()
+    try:
+        with click.open_file(link_path, mode="rb", lazy=True) as f:
+            assert f.read() == b"via symlink\n"
+    finally:
+        t.join(timeout=5)
+
+    broken_link = tmp_path / "broken_link"
+    broken_link.symlink_to(tmp_path / "does_not_exist")
+    with pytest.raises(FileNotFoundError):
+        click.open_file(broken_link, mode="rb", lazy=True)
+
+    with pytest.raises(FileNotFoundError):
+        click.open_file(tmp_path / "missing_file.txt", mode="rb", lazy=True)
+
+
 def test_path_option(runner, tmp_path):
     @click.command()
     @click.option("-O", type=click.Path(file_okay=False, exists=True, writable=True))
