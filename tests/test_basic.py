@@ -491,6 +491,48 @@ def test_file_lazy_mode(runner, tmp_path):
     assert f"Invalid value for '--file': '{non_lazy}'" in result_in.output
 
 
+def test_lazy_file_fifo_skips_eager_open(tmp_path, monkeypatch):
+    import stat
+
+    fifo_path = tmp_path / "named_pipe"
+    fifo_path.write_bytes(b"")
+
+    orig_stat = os.stat
+
+    class _FifoStat:
+        st_mode = stat.S_IFIFO | 0o600
+
+    monkeypatch.setattr(os, "stat", lambda p, *a, **kw: _FifoStat() if os.fspath(p) == str(fifo_path) else orig_stat(p, *a, **kw))
+
+    def _fail_open(*args, **kwargs):
+        raise AssertionError("open() should not be called eagerly for a FIFO")
+
+    monkeypatch.setattr("builtins.open", _fail_open)
+
+    lazy = click.open_file(fifo_path, mode="rb", lazy=True)
+    assert lazy._f is None
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="requires POSIX os.mkfifo")
+def test_lazy_file_posix_fifo_read(tmp_path):
+    import threading
+
+    fifo_path = tmp_path / "test_fifo"
+    os.mkfifo(fifo_path)
+
+    def _writer():
+        with open(fifo_path, "wb") as f:
+            f.write(b"hello fifo\n")
+
+    t = threading.Thread(target=_writer, daemon=True)
+    t.start()
+    try:
+        with click.open_file(fifo_path, mode="rb", lazy=True) as f:
+            assert f.read() == b"hello fifo\n"
+    finally:
+        t.join(timeout=5)
+
+
 def test_path_option(runner, tmp_path):
     @click.command()
     @click.option("-O", type=click.Path(file_okay=False, exists=True, writable=True))

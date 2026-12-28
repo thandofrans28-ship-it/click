@@ -2,6 +2,10 @@
 
 Unreleased
 
+- `click.open_file(..., lazy=True)` and `click.File(lazy=True)` no longer
+  eagerly open and close named pipes (FIFOs) in read mode, preventing data loss
+  and broken pipe errors on writers. {issue}`2645`
+
 - The old parser, deprecated in 8.2, is removed. {meth}`Command.parse_args`
   parses arguments directly. {issue}`2205`
 
